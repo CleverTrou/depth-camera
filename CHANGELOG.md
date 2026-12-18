@@ -51,8 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recording the ring buffer had made, however old, so the gallery could fill
   with copies of one frame for hours. Now they ignore a recording that ended
   more than `ring_buffer.stale_timeout` seconds before the event and try the
-  live stream instead. If that fails too, you get the "capture failed" alert
-  instead of a gallery entry with the wrong picture.
+  live stream instead. If that fails too, no gallery entry is made: an IFTTT
+  event sends the "capture failed" alert, and a motion-monitor event is
+  skipped.
   ([#72](https://github.com/CleverTrou/depth-camera/pull/72))
 
 - Saving the 16-bit depth map no longer fails with Pillow 13, which removed
