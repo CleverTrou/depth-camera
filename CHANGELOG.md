@@ -49,11 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the camera stops sending video, events no longer all get the same old
   picture. Before, the relay and the motion monitor kept reusing the last
   recording the ring buffer had made, however old, so the gallery could fill
-  with copies of one frame for hours. Now they ignore a recording that ended
-  more than `ring_buffer.stale_timeout` seconds before the event and try the
-  live stream instead. If that fails too, no gallery entry is made: an IFTTT
-  event sends the "capture failed" alert, and a motion-monitor event is
-  skipped.
+  with copies of one frame for hours. Now, when no recording covers the moment
+  they want a picture of, they use the newest one only if it ended at most
+  `ring_buffer.stale_timeout` seconds before that moment, and otherwise try the
+  live stream. If that fails too, no gallery entry is made: the relay sends
+  the "capture failed" alert (if ntfy is set up) and the motion monitor skips
+  the event.
   ([#72](https://github.com/CleverTrou/depth-camera/pull/72))
 
 - Saving the 16-bit depth map no longer fails with Pillow 13, which removed
