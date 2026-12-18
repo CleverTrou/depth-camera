@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again once from the next keyframe. If every try is damaged, no gallery entry
   is made, and the relay's "capture failed" alert now names damaged frames as
   a possible cause.
+  ([#73](https://github.com/CleverTrou/depth-camera/pull/73))
 
 - When the camera stops sending video, events no longer all get the same old
   picture. Before, the relay and the motion monitor kept reusing the last
