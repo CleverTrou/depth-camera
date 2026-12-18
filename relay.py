@@ -143,7 +143,8 @@ def _capture_and_process(source, event_type, lookback_override=None):
             ntfy_url,
             "Depth Camera: capture failed",
             f"{event_type} event from {source}, but ring buffer AND live RTSP "
-            f"both failed. Check camera reachability and /etc/depth-camera.env.",
+            f"both failed: the camera was unreachable or sent only damaged "
+            f"frames. Check camera reachability and /etc/depth-camera.env.",
             priority="high",
             tags=["warning", "camera"],
         )
