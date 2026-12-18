@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where damaged frames are likely. It now restarts when no recording has
   finished for `ring_buffer.stale_timeout` seconds, and a new connection gets
   keyframes again within seconds.
+  ([#74](https://github.com/CleverTrou/depth-camera/pull/74))
 
 - Pictures whose bottom part is vertical streaks no longer reach the gallery.
   When the camera's video stream struggles, the frame a picture is taken from
