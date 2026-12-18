@@ -20,6 +20,7 @@ def extract_frame(
     lookback_s: float = 5.0,
     segment_seconds: int = 2,
     quality: int = 2,
+    max_gap_s: float = 15.0,
 ) -> bytes | None:
     """
     Extract a JPEG frame from the ring buffer at a past timestamp.
@@ -32,9 +33,14 @@ def extract_frame(
         lookback_s: Seconds into the past to grab the frame.
         segment_seconds: Configured segment duration.
         quality: ffmpeg -q:v JPEG quality (1=best, 31=worst).
+        max_gap_s: When no segment covers the target time, the newest
+            completed segment is used instead, but only if it ended at most
+            this many seconds before the target. Callers pass the ring
+            buffer's stale_timeout.
 
     Returns:
-        JPEG bytes, or None if extraction failed.
+        JPEG bytes, or None if extraction failed or the ring buffer has
+        stopped recording.
     """
     ring_path = Path(ring_dir)
     segments = sorted(ring_path.glob("seg_*.ts"), key=lambda p: p.stat().st_mtime)
@@ -74,7 +80,21 @@ def extract_frame(
         best = candidates[-1] if candidates else segments[0]
         best_idx = len(candidates) - 1
         seek_pos = 0.0
-        age = now - best.stat().st_mtime
+        best_end = best.stat().st_mtime
+        age = now - best_end
+        # A segment that ended well before the event is footage from before
+        # it happened, and means ffmpeg has stopped writing: the files stay
+        # in the ring until it restarts successfully. Using it anyway gave
+        # every event the same frozen frame for hours while the camera sent
+        # no video. Return None so the caller falls back to live RTSP and,
+        # if that fails too, reports the capture failure.
+        if target_time - best_end > max_gap_s:
+            log.warning(
+                f"Ring buffer stale: newest complete segment ({best.name}) "
+                f"ended {age:.0f}s ago, {target_time - best_end:.0f}s before "
+                f"the event; not using it"
+            )
+            return None
         log.info(
             f"Lookback {lookback_s:.0f}s exceeds completed buffer; "
             f"using newest complete segment ({best.name}, {age:.0f}s old)"

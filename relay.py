@@ -121,6 +121,7 @@ def _capture_and_process(source, event_type, lookback_override=None):
         image_data = extract_frame(
             ring["dir"], current_lookback,
             ring["segment_seconds"], relay["snapshot_quality"],
+            max_gap_s=ring["stale_timeout"],
         )
         if image_data is not None:
             break
