@@ -262,6 +262,7 @@ def main():
                 image_data = extract_frame(
                     ring["dir"], det["lookback_s"],
                     ring["segment_seconds"], det["snapshot_quality"],
+                    max_gap_s=ring["stale_timeout"],
                 )
                 if image_data is None:
                     image_data = capture_direct(
