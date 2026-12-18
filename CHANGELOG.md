@@ -46,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pictures whose bottom part is vertical streaks no longer reach the gallery.
+  When the camera's video stream struggles, the frame a picture is taken from
+  can arrive incomplete, and the missing part was filled by stretching the last
+  row that did arrive. Such frames are now detected and thrown away: a
+  ring-buffer frame falls back to the live stream, and a live frame is taken
+  again once from the next keyframe. If every try is damaged, no gallery entry
+  is made, and the relay's "capture failed" alert now names damaged frames as
+  a possible cause.
+
 - When the camera stops sending video, events no longer all get the same old
   picture. Before, the relay and the motion monitor kept reusing the last
   recording the ring buffer had made, however old, so the gallery could fill
