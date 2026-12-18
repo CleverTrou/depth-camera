@@ -82,17 +82,36 @@ def build_ffmpeg_cmd(config):
     ]
 
 
-def ring_is_healthy(ring_dir, stale_timeout, since=0.0):
-    """True if a segment written at or after `since` is fresher than stale_timeout.
+def last_completed_at(ring_dir, since=0.0):
+    """When ffmpeg last finished a segment at or after `since`, or None.
+
+    The segment muxer can only start a new file at a keyframe, so the newest
+    file is the one still being written and the second newest ended at the
+    last cut. Its mtime is when that happened.
 
     Passing the ffmpeg launch time as `since` ignores leftovers from a previous
     process, which would otherwise look fresh for a few seconds after a restart.
     """
-    segments = list(Path(ring_dir).glob("seg_*.ts"))
-    if not segments:
-        return False
-    newest_mtime = max(seg.stat().st_mtime for seg in segments)
-    return newest_mtime >= since and (time.time() - newest_mtime) < stale_timeout
+    mtimes = sorted(
+        (seg.stat().st_mtime for seg in Path(ring_dir).glob("seg_*.ts")),
+        reverse=True,
+    )
+    if len(mtimes) < 2 or mtimes[1] < since:
+        return None
+    return mtimes[1]
+
+
+def ring_is_healthy(ring_dir, stale_timeout, since=0.0):
+    """True if ffmpeg finished a segment at or after `since`, under stale_timeout ago.
+
+    This checks finished segments, not the one being written. When the camera
+    keeps sending video but no usable keyframe, the current file keeps growing
+    while nothing new can be extracted. That has lasted for minutes, and a
+    check on the newest file saw nothing wrong. A new RTSP session gets
+    keyframes again within seconds, so a restart is the fix.
+    """
+    completed = last_completed_at(ring_dir, since)
+    return completed is not None and (time.time() - completed) < stale_timeout
 
 
 def stop_process(proc):
@@ -120,6 +139,13 @@ def main():
 
     config = load_config(args.config)
     ring = config["ring_buffer"]
+    if ring["segment_count"] < 2:
+        # One file is always the one being written: nothing would ever count
+        # as finished, so the ring would restart forever and no frame could
+        # be extracted from it.
+        log.warning(f"ring_buffer.segment_count is {ring['segment_count']}; "
+                    "using 2, the minimum")
+        ring["segment_count"] = 2
     heartbeat_url = config.get("notifications", {}).get("ring_buffer_heartbeat_url") or None
     buffer_seconds = ring["segment_count"] * ring["segment_seconds"]
 
@@ -165,20 +191,24 @@ def main():
 
             if ring_is_healthy(ring["dir"], ring["stale_timeout"], since=launched_at):
                 if startup_grace:
-                    log.info("Ring buffer active — segments flowing")
+                    log.info("Ring buffer active — segments completing")
                     startup_grace = False
                 now = time.time()
                 if now - last_heartbeat >= HEARTBEAT_INTERVAL_S:
                     ping_healthcheck(heartbeat_url)
                     last_heartbeat = now
             elif not startup_grace:
-                log.warning("Ring buffer stale — restarting ffmpeg")
+                completed = last_completed_at(ring["dir"], since=launched_at)
+                since_cut = (f"in {time.time() - completed:.0f}s"
+                             if completed is not None else "since launch")
+                log.warning(f"Ring buffer stale: no segment finished {since_cut} "
+                            "— restarting ffmpeg")
                 stop_process(proc)
                 break
             elif time.time() >= startup_deadline:
                 # Without this, an ffmpeg that hangs before its first segment
                 # stays in the grace period forever (happened Oct 2026: 5 days).
-                log.warning(f"No segments within {ring['startup_timeout']}s of "
+                log.warning(f"No segment finished within {ring['startup_timeout']}s of "
                             "startup — restarting ffmpeg")
                 stop_process(proc)
                 break

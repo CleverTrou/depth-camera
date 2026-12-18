@@ -46,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The ring buffer now restarts when it has stopped producing usable footage
+  even though the camera is still sending video. Sometimes the camera's stream
+  carries no usable keyframe for a minute or more. The recording file then
+  kept growing, so the ring buffer looked healthy, yet no new footage could be
+  taken from it, and every event during that time had to use the live stream,
+  where damaged frames are likely. It now restarts when no recording has
+  finished for `ring_buffer.stale_timeout` seconds, and a new connection gets
+  keyframes again within seconds.
+
 - Pictures whose bottom part is vertical streaks no longer reach the gallery.
   When the camera's video stream struggles, the frame a picture is taken from
   can arrive incomplete, and the missing part was filled by stretching the last

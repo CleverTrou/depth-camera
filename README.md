@@ -337,7 +337,7 @@ Settings load in three layers, and each one overrides the one before:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `segment_seconds` | 2 | Length of each segment file |
-| `segment_count` | 8 | Segments to keep (8 × 2s = 16s history) |
+| `segment_count` | 8 | Segments to keep (8 × 2s = 16s history); at least 2 |
 
 ### Lookback Timing
 

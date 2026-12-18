@@ -24,8 +24,10 @@ ring_buffer:
   dir: "/tmp/depth-ring"
   segment_seconds: 2
   segment_count: 8           # 8 × 2s = 16 seconds of history
-  stale_timeout: 15
-  startup_timeout: 30        # restart ffmpeg if no segment appears this long after launch
+  stale_timeout: 15          # restart ffmpeg if no segment has finished for this long;
+                             # frames are also not taken from a segment that ended
+                             # longer than this before the event
+  startup_timeout: 30        # restart ffmpeg if no segment finishes this long after launch
   restart_delay: 3
 
 relay:
