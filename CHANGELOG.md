@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more than `ring_buffer.stale_timeout` seconds before the event and try the
   live stream instead. If that fails too, you get the "capture failed" alert
   instead of a gallery entry with the wrong picture.
-  ([#71](https://github.com/CleverTrou/depth-camera/pull/71))
+  ([#72](https://github.com/CleverTrou/depth-camera/pull/72))
 
 - Saving the 16-bit depth map no longer fails with Pillow 13, which removed
   the `mode` argument the code passed. The saved image is unchanged.
