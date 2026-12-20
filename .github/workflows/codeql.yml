@@ -1,0 +1,61 @@
+name: CodeQL
+
+# Code scanning is free only on PUBLIC repositories on GitHub's Free, Pro and
+# Team plans. A private repo needs a GitHub Code Security licence, so there the
+# results upload fails and this job could never pass. It therefore runs only
+# while the repository is public, and starts working with no change on the day
+# a repo is made public.
+#
+# The condition matches 'public' rather than testing `private == false`: a
+# scheduled or fork-PR run may carry no repository object, and in a workflow
+# expression a missing value compares equal to false, so that test would run
+# the job and fail.
+#
+# No `languages` input: CodeQL detects the repository's languages itself and
+# analyses each in turn. Detection reads the DEFAULT branch's language
+# statistics, so a PR that adds a repo's first file in a new language is
+# scanned only after merge, and autobuild builds just one compiled language.
+# Once a repo's languages are known, set `languages:` here, or use a matrix
+# with one job per language if it has more than one compiled language.
+#
+# macOS, not Ubuntu: CodeQL analyses Swift only on macOS, and this job runs
+# only on public repos, where GitHub-hosted macOS runners are free.
+
+on:
+  # Fires when the repo is made public, so the first scan happens then rather
+  # than at the next weekly run. Its payload reports visibility 'public'.
+  public:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: CodeQL analysis
+    if: ${{ github.event.repository.visibility == 'public' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read # Required to read workflow metadata when uploading results.
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          queries: security-extended
+      # Builds any compiled language CodeQL detected; a no-op for the rest.
+      - uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
