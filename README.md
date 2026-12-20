@@ -1,5 +1,7 @@
 # Depth Camera
 
+![Depth Camera: a person in front of a fence, shown as a point cloud colored from far (purple) to near (yellow)](docs/social-preview.png)
+
 Security camera detection events → depth-augmented images, entirely on a
 Raspberry Pi 5. No VPS, no cloud compute, no GPU.
 

@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A social preview image, `docs/social-preview.png` (1280×640), now heads
+  the README. It's generated from `docs/social-preview.html`, which has the
+  command to re-render it.
+  ([#75](https://github.com/CleverTrou/depth-camera/pull/75))
+
 - `config.py check` lists each of your settings next to the default it
   replaces, and flags settings that don't exist. The services also log a
   warning at startup for an unknown setting, so a typo no longer fails silently.
