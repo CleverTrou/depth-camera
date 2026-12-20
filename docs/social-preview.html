@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<!--
+  Source for docs/social-preview.png, the repository's 1280x640 social preview.
+
+  The scene is generated, not photographed: a depth map is built from simple
+  geometry (ground, treeline, fence, a person), using the pipeline's
+  convention (1.0 = nearest), then back-projected into a point cloud and
+  drawn from an oblique angle in the inferno colormap, the way the gallery's
+  PLY output looks. A seeded RNG keeps every render identical.
+
+  Regenerate (macOS, from the repo root):
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+      --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 \
+      --virtual-time-budget=3000 --screenshot="$PWD/docs/social-preview.png" \
+      "file://$PWD/docs/social-preview.html"
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Depth Camera social preview</title>
+<style>
+  :root {
+    --accent: oklch(0.78 0.13 200);
+    --bg:     oklch(0.16 0.004 250);
+    --line:   oklch(0.34 0.005 250);
+    --fg:     oklch(0.96 0.005 250);
+    --fg-mid: oklch(0.74 0.008 250);
+    --fg-dim: oklch(0.68 0.008 250);
+    --font-ui:   "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; background: var(--bg); }
+  #cloud { position: absolute; inset: 0; }
+  .copy {
+    position: absolute; left: 80px; top: 0; bottom: 0; width: 560px;
+    display: flex; flex-direction: column; justify-content: center;
+    color: var(--fg); font-family: var(--font-ui);
+  }
+  .eyebrow {
+    font-family: var(--font-mono); font-size: 17px; letter-spacing: 0.14em;
+    color: var(--accent); text-transform: uppercase; margin-bottom: 22px;
+  }
+  h1 {
+    margin: 0 0 22px; font-size: 92px; line-height: 0.98; font-weight: 700;
+    letter-spacing: -0.035em;
+  }
+  .tagline { margin: 0 0 34px; font-size: 27px; line-height: 1.35; color: var(--fg-mid); max-width: 500px; }
+  .chips { display: flex; gap: 12px; margin-bottom: 40px; }
+  .chip {
+    font-family: var(--font-mono); font-size: 16px; letter-spacing: 0.04em; color: var(--fg);
+    border: 1.5px solid var(--line); border-radius: 999px; padding: 8px 16px;
+    background: oklch(0.16 0.004 250 / 0.7);
+  }
+  .scale { display: flex; align-items: center; gap: 14px; font-family: var(--font-mono); font-size: 15px; color: var(--fg-dim); letter-spacing: 0.08em; }
+  .scale .bar {
+    width: 220px; height: 10px; border-radius: 5px;
+    background: linear-gradient(90deg, #160b39, #420a68, #6a176e, #932667, #bc3754, #dd513a, #f37819, #fca50a, #f6d746, #fcffa4);
+  }
+</style>
+</head>
+<body>
+<canvas id="cloud" width="1280" height="640" role="img"
+        aria-label="Point cloud of a person standing in front of a fence, colored from far (purple) to near (yellow)"></canvas>
+
+<div class="copy">
+  <div class="eyebrow">Raspberry Pi 5 · Depth Anything V2</div>
+  <h1>Depth Camera</h1>
+  <p class="tagline">Security-camera detections turned into depth maps, parallax views and point clouds.</p>
+  <div class="chips">
+    <span class="chip">on-device</span>
+    <span class="chip">no cloud</span>
+    <span class="chip">no GPU</span>
+  </div>
+  <div class="scale"><span>FAR</span><span class="bar"></span><span>NEAR</span></div>
+</div>
+
+<script>
+// ── Deterministic helpers ──────────────────────────────────────────────────
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rand = mulberry32(20260417);
+
+// 1-D value noise for the treeline.
+const knots = Array.from({ length: 64 }, rand);
+function noise1(x) {
+  const i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f);
+  const a = knots[((i % 64) + 64) % 64], b = knots[(((i + 1) % 64) + 64) % 64];
+  return a + (b - a) * s;
+}
+const fbm = x => 0.55 * noise1(x) + 0.3 * noise1(x * 2.7 + 11) + 0.15 * noise1(x * 7.1 + 37);
+
+// matplotlib "inferno", sampled at 0.0, 0.1, ... 1.0.
+const INFERNO = ["#000004", "#160b39", "#420a68", "#6a176e", "#932667", "#bc3754",
+                 "#dd513a", "#f37819", "#fca50a", "#f6d746", "#fcffa4"]
+  .map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+function inferno(t) {
+  t = Math.min(1, Math.max(0, t)) * 10;
+  const i = Math.min(9, Math.floor(t)), f = t - i, a = INFERNO[i], b = INFERNO[i + 1];
+  return a.map((v, k) => Math.round(v + (b[k] - v) * f));
+}
+
+// ── 1. Build a depth map from simple geometry ─────────────────────────────
+// Pinhole camera, focal length 1 in units of image width, 16:9 frame.
+// Image y grows downward; a point at height H and distance z lands at
+// y = HORIZON + (CAM_H - H) / z.
+const GW = 440, GH = 248;               // depth-map resolution (point grid)
+const CAM_H = 1.6, HORIZON = -0.2;
+const Z_NEAR = 3.2, Z_FAR = 16;
+
+const FENCE_Z = 6.5, PERSON_Z = 3.8, PERSON_X = -0.1;
+
+function personMask(X, H) {
+  // World-space silhouette (metres), mid-stride, facing the camera.
+  const dx = X - PERSON_X;
+  if ((dx * dx) / 0.012 + ((H - 1.64) ** 2) / 0.016 < 1) return 1;          // head
+  if (H > 1.48 && H < 1.56 && Math.abs(dx) < 0.06) return 1;               // neck
+  if (H > 0.86 && H < 1.5) {                                                  // torso
+    const w = 0.21 - 0.03 * (1.5 - H) / 0.64;
+    if (Math.abs(dx) < w) return 1;
+  }
+  if (H > 0.92 && H < 1.46) {                                                 // arms
+    const sway = (1.46 - H) * 0.12;
+    if (Math.abs(dx - (0.29 + sway)) < 0.045) return 1;
+    if (Math.abs(dx + (0.28 + sway * 0.5)) < 0.045) return 1;
+  }
+  if (H >= 0 && H <= 0.9) {                                                   // legs
+    const t = (0.9 - H) / 0.9;
+    if (Math.abs(dx - (0.1 + 0.07 * t)) < 0.075) return 1;
+    if (Math.abs(dx + (0.1 + 0.03 * t)) < 0.075) return 1;
+  }
+  return 0;
+}
+
+function fenceHit(X, H) {
+  if (X < -5.2 || X > 2.4 || H < 0 || H > 1.95) return false;
+  const bar = ((X % 0.34) + 0.34) % 0.34 < 0.045;
+  const rail = [0.12, 0.95, 1.85].some(r => Math.abs(H - r) < 0.035);
+  const post = ((X % 2.04) + 2.04) % 2.04 < 0.09 && H < 1.95;
+  return bar || rail || post;
+}
+
+const depth = new Float32Array(GW * GH).fill(-1);  // -1 = sky (no point)
+const zbuf = new Float32Array(GW * GH);
+const ground = new Uint8Array(GW * GH);         // 1 where the ground plane won
+for (let j = 0; j < GH; j++) {
+  const y = (j / (GH - 1) - 0.5) * (9 / 16);
+  for (let i = 0; i < GW; i++) {
+    const x = i / (GW - 1) - 0.5;
+    let z = Infinity, isGround = 0;
+
+    // Ground plane.
+    if (y > HORIZON) { z = CAM_H / (y - HORIZON); isGround = 1; }
+
+    // Treeline / building mass at the back.
+    const treeTop = 4.2 + 3.6 * fbm(x * 9 + 3);
+    const yTree = HORIZON + (CAM_H - treeTop) / Z_FAR;
+    if (y > yTree && Z_FAR < z) { z = Z_FAR - 1.2 * fbm(x * 23 + y * 4); isGround = 0; }
+
+    // Fence.
+    const Hf = CAM_H - (y - HORIZON) * FENCE_Z, Xf = x * FENCE_Z;
+    if (FENCE_Z < z && fenceHit(Xf, Hf)) { z = FENCE_Z + 0.02 * Xf; isGround = 0; }
+
+    // Person, with a little roundness so the body reads as a volume.
+    const Hp = CAM_H - (y - HORIZON) * PERSON_Z, Xp = x * PERSON_Z;
+    if (PERSON_Z < z && personMask(Xp, Hp)) {
+      const r = Math.min(1, Math.abs(Xp - PERSON_X) / 0.3);
+      z = PERSON_Z - 0.16 * Math.sqrt(1 - r * r);
+      isGround = 0;
+    }
+
+    if (z === Infinity || z > Z_FAR + 1) continue;
+    z = Math.max(z, Z_NEAR);
+    const k = j * GW + i;
+    zbuf[k] = z;
+    ground[k] = isGround;
+    // Relative inverse depth, 1.0 = nearest, as depth.py produces it.
+    depth[k] = (1 / z - 1 / (Z_FAR + 1)) / (1 / Z_NEAR - 1 / (Z_FAR + 1));
+  }
+}
+
+// ── 2. Back-project to 3D and draw from an oblique viewpoint ──────────────
+const pts = [];
+const YAW = -0.42, PITCH = 0.24;         // radians: swing round to the right, look down
+const PIVOT_Z = 5.5, VIEW_D = 8.5;
+const cy = Math.cos(YAW), sy = Math.sin(YAW), cp = Math.cos(PITCH), sp = Math.sin(PITCH);
+for (let j = 0; j < GH; j++) {
+  const y = (j / (GH - 1) - 0.5) * (9 / 16);
+  for (let i = 0; i < GW; i++) {
+    const k = j * GW + i, d = depth[k];
+    if (d < 0) continue;
+    // Thin the ground to every other row and column, so it reads as a grid
+    // and the person stays the brightest thing in the frame.
+    if (ground[k] && (i % 2 || j % 2)) continue;
+    const z = zbuf[k], x = i / (GW - 1) - 0.5;
+    // Camera space (y up), then centre on the pivot.
+    let X = x * z, Y = CAM_H - (y - HORIZON) * z - 1.2, Z = z - PIVOT_Z;
+    // Yaw around the vertical axis, then pitch.
+    let X1 = X * cy + Z * sy, Z1 = -X * sy + Z * cy;
+    // Positive PITCH tips the camera down, so farther points rise on screen.
+    let Y2 = Y * cp + Z1 * sp, Z2 = -Y * sp + Z1 * cp;
+    const dist = Z2 + VIEW_D;
+    if (dist < 0.5) continue;
+    pts.push([X1 / dist, Y2 / dist, dist, d, ground[k]]);
+  }
+}
+pts.sort((a, b) => b[2] - a[2]);          // painter's order: far first
+
+const cv = document.getElementById("cloud"), ctx = cv.getContext("2d");
+const SCALE = 930, OX = 905, OY = 318;
+for (const [px, py, dist, d, g0] of pts) {
+  const sx = OX + px * SCALE, syy = OY - py * SCALE;
+  if (sx < -4 || sx > 1284 || syy < -4 || syy > 644) continue;
+  // The ground's front edge is as near as the person; hold it at orange so
+  // the person stays the one bright-yellow subject.
+  const [r, g, b] = inferno(0.14 + 0.86 * Math.pow(d, 0.8) * (g0 ? 0.8 : 1));
+  const s = Math.max(1.1, (g0 ? 22 : 15) / dist);
+  ctx.fillStyle = `rgba(${r},${g},${b},${(0.55 + 0.45 * d) * (g0 ? 0.7 : 1)})`;
+  ctx.fillRect(sx - s / 2, syy - s / 2, s, s);
+}
+
+// Fade the cloud out under the text so the copy stays legible.
+const fade = ctx.createLinearGradient(0, 0, 760, 0);
+fade.addColorStop(0, "rgba(19,21,23,1)");
+fade.addColorStop(0.62, "rgba(19,21,23,0.92)");
+fade.addColorStop(1, "rgba(19,21,23,0)");
+ctx.fillStyle = fade;
+ctx.fillRect(0, 0, 760, 640);
+</script>
+</body>
+</html>
